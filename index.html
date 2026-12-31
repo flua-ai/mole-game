@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>벚꽃 팡팡! 두더지 잡기</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js (효과음 생성용) 로드 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- 구글 폰트: Jua (귀엽고 둥근 느낌의 한글 폰트) -->
+    <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+    <style>
+        /* 전체 화면 및 터치 최적화 스타일 */
+        * {
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            touch-action: manipulation; /* 더블탭 확대 방지 */
+        }
+
+        body {
+            font-family: 'Jua', sans-serif;
+            background: linear-gradient(135deg, #ffeef2 0%, #ffd6e0 50%, #ffb8c6 100%);
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+            height: 100dvh; /* 모바일 동적 뷰포트 높이 */
+            width: 100vw;
+        }
+
+        /* 벚꽃가루가 흩날리는 캔버스 오버레이 */
+        #particleCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* 터치 이벤트가 아래 게임판으로 전달되도록 설정 */
+            z-index: 50;
+        }
+
+        /* 두더지 구멍 디자인 */
+        .hole {
+            position: relative;
+            background: radial-gradient(ellipse at center, #5c3a21 0%, #3d2514 70%, #2a180b 100%);
+            border-radius: 50% / 40%;
+            box-shadow: inset 0 12px 15px rgba(0,0,0,0.6), 0 4px 0 rgba(255,255,255,0.4);
+            overflow: hidden;
+            border: 3px solid #7d5333;
+        }
+
+        /* 모바일 양손 터치 시 스크롤/확대 간섭 완벽 차단 */
+        #gameBoard {
+            touch-action: none;
+        }
+
+        /* 구멍 앞쪽 흙 둔덕 (두더지가 구멍 속에서 나오는 것처럼 보이게 함) */
+        .hole-front {
+            position: absolute;
+            bottom: -15%;
+            left: -5%;
+            width: 110%;
+            height: 35%;
+            background: linear-gradient(to bottom, #92c276 0%, #689f4c 100%);
+            border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+            z-index: 10;
+            pointer-events: none;
+            box-shadow: 0 -2px 5px rgba(0,0,0,0.15);
+        }
+
+        /* 두더지 컨테이너 */
+        .mole-wrapper {
+            position: absolute;
+            bottom: -100%; /* 기본적으로 구멍 아래에 숨김 */
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            height: 90%;
+            transition: bottom 0.18s cubic-bezier(0.34, 1.56, 0.64, 1); /* 톡 튀어나오는 탄력 효과 */
+            z-index: 5;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            cursor: pointer;
+        }
+
+        /* 두더지가 올라왔을 때 */
+        .hole.up .mole-wrapper {
+            bottom: 8%;
+        }
+
+        /* 두더지를 터치(타격)했을 때 효과 */
+        .hole.whacked .mole-wrapper {
+            transform: translateX(-50%) scale(0.85, 0.65) translateY(20%);
+            transition: transform 0.08s ease-out, bottom 0.15s ease-in;
+        }
+
+        /* 콤보 텍스트 애니메이션 */
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translate(-50%, 0) scale(0.8); }
+            50% { transform: translate(-50%, -40px) scale(1.2); }
+            100% { opacity: 0; transform: translate(-50%, -70px) scale(1); }
+        }
+
+        .floating-text {
+            position: fixed;
+            pointer-events: none;
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: #ff3366;
+            text-shadow: 2px 2px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff;
+            animation: floatUp 0.7s ease-out forwards;
+            z-index: 60;
+        }
+
+        /* 버튼 스타일 (입체감 및 버블 효과) */
+        .game-btn {
+            background: linear-gradient(180deg, #ff7597 0%, #ff477e 100%);
+            border: 3px solid #fff;
+            box-shadow: 0 6px 0 #c9184a, 0 10px 20px rgba(255, 71, 126, 0.4);
+            transition: all 0.1s ease;
+        }
+        .game-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #c9184a, 0 4px 10px rgba(255, 71, 126, 0.4);
+        }
+
+        /* 상단 정보 카드 */
+        .info-card {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(8px);
+            border: 2px solid #ffb3c6;
+            box-shadow: 0 4px 12px rgba(255, 117, 151, 0.2);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-between p-3 sm:p-6">
+
+    <!-- 벚꽃가루 파티클 캔버스 -->
+    <canvas id="particleCanvas"></canvas>
+
+    <!-- 상단 헤더: 점수, 시간, 콤보 -->
+    <header class="w-full max-w-md flex flex-col gap-2 z-20 mt-1">
+        <div class="text-center">
+            <h1 class="text-2xl sm:text-3xl text-[#c9184a] drop-shadow-sm tracking-wide">
+                🌸 힐링 벚꽃 두더지
+            </h1>
+        </div>
+        <div class="grid grid-cols-3 gap-2 w-full">
+            <div class="info-card rounded-2xl p-2 text-center">
+                <div class="text-xs text-[#ff477e]">점수</div>
+                <div id="scoreDisplay" class="text-xl sm:text-2xl text-[#590d22]">0</div>
+            </div>
+            <div class="info-card rounded-2xl p-2 text-center">
+                <div class="text-xs text-[#ff477e]">남은 시간</div>
+                <div id="timeDisplay" class="text-xl sm:text-2xl text-[#590d22]">30s</div>
+            </div>
+            <div class="info-card rounded-2xl p-2 text-center">
+                <div class="text-xs text-[#ff477e]">콤보</div>
+                <div id="comboDisplay" class="text-xl sm:text-2xl text-[#ff3366]">0</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 중앙 게임 보드 (3x3 그리드) -->
+    <main class="flex-1 w-full max-w-md flex items-center justify-center my-2 z-10">
+        <div id="gameBoard" class="w-full aspect-square bg-[#a7d489] rounded-3xl p-3 sm:p-4 grid grid-cols-3 grid-rows-3 gap-3 sm:gap-4 border-4 border-white shadow-xl relative">
+            <!-- JS에서 9개의 구멍을 동적으로 생성합니다 -->
+        </div>
+    </main>
+
+    <!-- 하단 컨트롤 버튼 영역 -->
+    <footer class="w-full max-w-md flex justify-center items-center pb-2 z-20">
+        <button id="startBtn" class="game-btn w-full py-3.5 px-6 rounded-full text-white text-xl sm:text-2xl tracking-wider cursor-pointer">
+            게임 시작하기 🌸
+        </button>
+    </footer>
+
+    <!-- 게임 종료 결과 모달 (alert 대신 커스텀 모달 사용) -->
+    <div id="resultModal" class="fixed inset-0 bg-black/40 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center border-4 border-[#ffb3c6] shadow-2xl transform transition-all">
+            <div class="text-5xl mb-2">🌸</div>
+            <h2 class="text-3xl text-[#c9184a] mb-2">게임 종료!</h2>
+            <p class="text-gray-600 mb-4 text-lg">흩날린 벚꽃만큼 신났나요?</p>
+            
+            <div class="bg-[#fff0f3] rounded-2xl p-4 mb-6 border border-[#ffccd5]">
+                <div class="text-sm text-[#ff477e] mb-1">최종 점수</div>
+                <div id="finalScore" class="text-4xl text-[#590d22] mb-2">0점</div>
+                <div id="bestComboText" class="text-sm text-[#c9184a]">최고 콤보: 0회</div>
+            </div>
+
+            <button id="restartBtn" class="game-btn w-full py-3 rounded-full text-white text-xl cursor-pointer">
+                다시 도전하기
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 변수 및 DOM 요소 초기화
+        // ==========================================
+        const gameBoard = document.getElementById('gameBoard');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const timeDisplay = document.getElementById('timeDisplay');
+        const comboDisplay = document.getElementById('comboDisplay');
+        const startBtn = document.getElementById('startBtn');
+        const restartBtn = document.getElementById('restartBtn');
+        const resultModal = document.getElementById('resultModal');
+        const finalScoreEl = document.getElementById('finalScore');
+        const bestComboText = document.getElementById('bestComboText');
+
+        const canvas = document.getElementById('particleCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let holes = [];
+        let score = 0;
+        let timeLeft = 30;
+        let combo = 0;
+        let maxCombo = 0;
+        let isPlaying = false;
+        let gameTimer = null;
+        let moleTimers = [];
+        let particles = []; // 벚꽃가루 파티클 배열
+        let audioInitialized = false;
+        let synth = null;
+        let goldenSynth = null;
+
+        // ==========================================
+        // 2. 사운드 효과 (Tone.js)
+        // ==========================================
+        function initAudio() {
+            if (audioInitialized) return;
+            try {
+                Tone.start();
+                // 일반 두더지 타격음 (포근한 오르골/칼림바 느낌)
+                synth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.02, decay: 0.35, sustain: 0.05, release: 0.4 }
+                }).toDestination();
+
+                // 황금 두더지 타격음 (따뜻하고 영롱한 화음)
+                goldenSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.02, decay: 0.5, sustain: 0.1, release: 0.6 }
+                }).toDestination();
+                
+                audioInitialized = true;
+            } catch (e) {
+                console.warn('오디오 초기화 실패:', e);
+            }
+        }
+
+        function playHitSound(isGolden, currentCombo) {
+            if (!audioInitialized || !synth) return;
+            try {
+                // 마음을 편안하게 해주는 펜타토닉(5음계) 힐링 멜로디
+                const healingNotes = ['C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6'];
+                const noteIndex = currentCombo % healingNotes.length;
+                if (isGolden) {
+                    goldenSynth.triggerAttackRelease(['C5', 'E5', 'G5', 'B5'], '4n');
+                } else {
+                    synth.triggerAttackRelease(healingNotes[noteIndex], '8n');
+                }
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 3. 반응형 캔버스 및 벚꽃가루 파티클 시스템
+        // ==========================================
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class BlossomPetal {
+            constructor(x, y, isGolden = false, isAmbient = false) {
+                this.x = x;
+                this.y = y;
+                this.isAmbient = isAmbient;
+
+                if (isAmbient) {
+                    // 배경에서 살랑살랑 떨어지는 힐링 벚꽃
+                    this.vx = (Math.random() - 0.5) * 1.2;
+                    this.vy = Math.random() * 1.2 + 0.6;
+                    this.size = Math.random() * 6 + 5;
+                    this.gravity = 0;
+                    this.decay = 0.0025;
+                } else {
+                    // 터치 시 사방으로 풍성하게 흩뿌려지는 벚꽃 폭발
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = Math.random() * 10 + 3;
+                    this.vx = Math.cos(angle) * speed;
+                    this.vy = Math.sin(angle) * speed - 5;
+                    this.size = Math.random() * 11 + 6;
+                    this.gravity = 0.14;
+                    this.decay = Math.random() * 0.01 + 0.008;
+                }
+                
+                this.rotation = Math.random() * Math.PI * 2;
+                this.rotationSpeed = (Math.random() - 0.5) * (isAmbient ? 0.05 : 0.2);
+                this.alpha = isAmbient ? 0.75 : 1;
+                this.swayOffset = Math.random() * Math.PI * 2;
+
+                // 벚꽃 색상 팔레트 (황금 두더지면 반짝이는 골드/핑크 혼합)
+                if (isGolden) {
+                    const colors = ['#ffd700', '#ffea00', '#ff85a1', '#ffb3c6', '#ffffff'];
+                    this.color = colors[Math.floor(Math.random() * colors.length)];
+                } else {
+                    const colors = ['#ffb7c5', '#ffc0cb', '#ff99b4', '#ffe4e9', '#ffffff'];
+                    this.color = colors[Math.floor(Math.random() * colors.length)];
+                }
+            }
+
+            update() {
+                if (!this.isAmbient) {
+                    this.vx *= 0.96; // 공기 저항
+                }
+                this.vy += this.gravity; // 중력
+                // 좌우로 살랑살랑 떨어지는 벚꽃 느낌
+                this.x += this.vx + Math.sin(Date.now() * 0.003 + this.swayOffset) * (this.isAmbient ? 0.8 : 1.5);
+                this.y += this.vy;
+                this.rotation += this.rotationSpeed;
+                this.alpha -= this.decay;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                ctx.globalAlpha = Math.max(0, this.alpha);
+                ctx.fillStyle = this.color;
+
+                // 벚꽃잎 모양 그리기
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.bezierCurveTo(-this.size / 2, -this.size / 2, -this.size, this.size / 3, 0, this.size);
+                ctx.bezierCurveTo(this.size, this.size / 3, this.size / 2, -this.size / 2, 0, 0);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 특정 좌표에서 벚꽃가루 폭발 생성
+        function spawnCherryBlossoms(x, y, count = 52, isGolden = false) {
+            for (let i = 0; i < count; i++) {
+                particles.push(new BlossomPetal(x, y, isGolden, false));
+            }
+        }
+
+        // 점수/콤보 플로팅 텍스트 생성
+        function spawnFloatingText(x, y, text, color = '#ff3366') {
+            const el = document.createElement('div');
+            el.className = 'floating-text';
+            el.textContent = text;
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            el.style.color = color;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 800);
+        }
+
+        // 파티클 애니메이션 루프 (배경에도 살랑살랑 벚꽃 추가)
+        function animateParticles() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 평소에도 잔잔하게 흩날리는 힐링 벚꽃잎 생성
+            if (Math.random() < 0.08 && particles.length < 220) {
+                particles.push(new BlossomPetal(Math.random() * canvas.width, -20, false, true));
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.update();
+                p.draw();
+                if (p.alpha <= 0 || p.y > canvas.height + 40) {
+                    particles.splice(i, 1);
+                }
+            }
+            requestAnimationFrame(animateParticles);
+        }
+
+        // ==========================================
+        // 4. 초귀요미 SVG 두더지 캐릭터 생성 (기본/행복한 웃음 버전)
+        // ==========================================
+        function getMoleSVG(isGolden = false, isHappy = false) {
+            const bodyColor = isGolden ? '#ffd166' : '#a1887f';
+            const bellyColor = isGolden ? '#fff8d6' : '#f5ebe0';
+            const noseColor = isGolden ? '#ff595e' : '#ff7597';
+            const flowerColor = isGolden ? '#ff477e' : '#ffb3c6';
+
+            // 터치했을 때 행복한 눈웃음(^ ^), 평소엔 초롱초롱 큰 눈
+            const eyesSVG = isHappy
+                ? `
+                <path d="M29,50 Q35,41 41,50" fill="none" stroke="#4a2c2a" stroke-width="3.8" stroke-linecap="round" />
+                <path d="M59,50 Q65,41 71,50" fill="none" stroke="#4a2c2a" stroke-width="3.8" stroke-linecap="round" />
+                <!-- 행복 하트 -->
+                <path d="M78,20 C75,15 69,19 78,27 C87,19 81,15 78,20 Z" fill="#ff477e" />
+                `
+                : `
+                <circle cx="35" cy="49" r="6" fill="#3e2723" />
+                <circle cx="33" cy="46.5" r="2.2" fill="#ffffff" />
+                <circle cx="37.5" cy="51" r="1" fill="#ffffff" />
+                <circle cx="65" cy="49" r="6" fill="#3e2723" />
+                <circle cx="63" cy="46.5" r="2.2" fill="#ffffff" />
+                <circle cx="67.5" cy="51" r="1" fill="#ffffff" />
+                `;
+
+            return `
+            <svg viewBox="0 0 100 100" class="w-full h-full drop-shadow-md">
+                <!-- 동글동글 귀 -->
+                <circle cx="23" cy="30" r="11" fill="${bodyColor}" />
+                <circle cx="77" cy="30" r="11" fill="${bodyColor}" />
+                <circle cx="23" cy="30" r="6" fill="${noseColor}" opacity="0.85" />
+                <circle cx="77" cy="30" r="6" fill="${noseColor}" opacity="0.85" />
+                <!-- 통통한 몸통 -->
+                <path d="M16,100 L16,46 C16,16 84,16 84,46 L84,100 Z" fill="${bodyColor}" />
+                <!-- 밝고 부드러운 배/주둥이 영역 -->
+                <ellipse cx="50" cy="70" rx="26" ry="22" fill="${bellyColor}" />
+                <!-- 눈 (상태에 따라 변경) -->
+                ${eyesSVG}
+                <!-- 빵빵한 핑크 볼터치 -->
+                <ellipse cx="24" cy="57" rx="7" ry="4.5" fill="#ff85a1" opacity="0.7" />
+                <ellipse cx="76" cy="57" rx="7" ry="4.5" fill="#ff85a1" opacity="0.7" />
+                <!-- 앙증맞은 코 -->
+                <ellipse cx="50" cy="57" rx="7.5" ry="5.5" fill="${noseColor}" />
+                <!-- 미소 입 & 귀여운 앞니 -->
+                <path d="M44,64 Q50,70 56,64" fill="none" stroke="#4a2c2a" stroke-width="2.5" stroke-linecap="round" />
+                <rect x="46.5" y="65.5" width="3.2" height="4.5" rx="1" fill="#ffffff" />
+                <rect x="50.3" y="65.5" width="3.2" height="4.5" rx="1" fill="#ffffff" />
+                <!-- 두 손 모아 반기는 앞발 -->
+                <ellipse cx="32" cy="84" rx="7" ry="5.5" fill="${bodyColor}" />
+                <ellipse cx="68" cy="84" rx="7" ry="5.5" fill="${bodyColor}" />
+                <!-- 머리에 얹은 왕벚꽃 포인트 -->
+                <g transform="translate(50, 21) scale(1.05)">
+                    <circle cx="0" cy="-7" r="6" fill="${flowerColor}" />
+                    <circle cx="7" cy="-2" r="6" fill="${flowerColor}" />
+                    <circle cx="4" cy="6" r="6" fill="${flowerColor}" />
+                    <circle cx="-4" cy="6" r="6" fill="${flowerColor}" />
+                    <circle cx="-7" cy="-2" r="6" fill="${flowerColor}" />
+                    <circle cx="0" cy="0" r="3.5" fill="#ffe066" />
+                </g>
+            </svg>`;
+        }
+
+        // 힐링 메시지 목록
+        const healingWords = ['좋아요!', '행복해요🌸', '수고했어요!', '힐링!', '토닥토닥', '방긋!'];
+
+        // ==========================================
+        // 5. 게임 보드(구멍 9개) 생성 및 멀티터치 이벤트
+        // ==========================================
+        function createBoard() {
+            gameBoard.innerHTML = '';
+            holes = [];
+            for (let i = 0; i < 9; i++) {
+                const holeEl = document.createElement('div');
+                holeEl.className = 'hole';
+                holeEl.dataset.index = i;
+
+                const moleWrapper = document.createElement('div');
+                moleWrapper.className = 'mole-wrapper';
+                moleWrapper.innerHTML = getMoleSVG(false, false);
+
+                const holeFront = document.createElement('div');
+                holeFront.className = 'hole-front';
+
+                holeEl.appendChild(moleWrapper);
+                holeEl.appendChild(holeFront);
+                gameBoard.appendChild(holeEl);
+
+                // 양손 멀티터치를 위해 pointerdown 이벤트 사용
+                holeEl.addEventListener('pointerdown', (e) => {
+                    e.preventDefault();
+                    handleWhack(holeEl, e.clientX, e.clientY);
+                });
+
+                holes.push({
+                    el: holeEl,
+                    mole: moleWrapper,
+                    isUp: false,
+                    whacked: false,
+                    isGolden: false,
+                    timeout: null,
+                    lastDownTime: 0 // 터치 유예 시간(Coyote Time) 계산용
+                });
+            }
+        }
+
+        // 두더지 잡기 로직
+        function handleWhack(holeEl, clientX, clientY) {
+            if (!isPlaying) return;
+            const index = parseInt(holeEl.dataset.index);
+            const hole = holes[index];
+
+            // 내려간 지 0.18초(180ms) 이내라면 터치 유예 시간으로 인정!
+            const isWithinGracePeriod = (Date.now() - hole.lastDownTime) < 180;
+
+            // 올라와 있거나 유예 시간 내이며, 아직 맞지 않은 두더지일 때
+            if ((hole.isUp || isWithinGracePeriod) && !hole.whacked) {
+                hole.whacked = true;
+                hole.isUp = false;
+                hole.lastDownTime = 0;
+                // 타격 시 행복한 눈웃음으로 변신 후 쏙 들어가기
+                hole.mole.innerHTML = getMoleSVG(hole.isGolden, true);
+                holeEl.classList.add('whacked');
+                setTimeout(() => {
+                    holeEl.classList.remove('up', 'whacked');
+                }, 220);
+
+                // 점수 및 콤보 계산
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+                const points = hole.isGolden ? 30 : 10;
+                score += points;
+
+                // UI 업데이트
+                scoreDisplay.textContent = score;
+                comboDisplay.textContent = combo;
+
+                // 사운드 재생
+                playHitSound(hole.isGolden, combo);
+
+                // 팡팡! 훨씬 더 풍성한 벚꽃가루 폭발 효과
+                spawnCherryBlossoms(clientX, clientY, hole.isGolden ? 80 : 52, hole.isGolden);
+
+                // 따뜻한 힐링 메시지 플로팅 표시
+                const word = healingWords[Math.floor(Math.random() * healingWords.length)];
+                spawnFloatingText(
+                    clientX,
+                    clientY - 24,
+                    hole.isGolden ? `✨ +${points} 힐링!` : `${word} +${points}`,
+                    hole.isGolden ? '#d97706' : '#e11d48'
+                );
+
+                // 가벼운 진동 피드백 (지원하는 모바일 기기)
+                if (navigator.vibrate) {
+                    navigator.vibrate(hole.isGolden ? [20, 15, 20] : 15);
+                }
+            }
+        }
+
+        // ==========================================
+        // 6. 두더지 스폰 & 게임 진행 로직
+        // ==========================================
+        function popRandomMole() {
+            if (!isPlaying) return;
+
+            // 현재 내려가 있는 구멍만 필터링
+            const availableHoles = holes.filter(h => !h.isUp);
+            if (availableHoles.length > 0) {
+                const randomHole = availableHoles[Math.floor(Math.random() * availableHoles.length)];
+                
+                // 20% 확률로 황금 두더지 등장!
+                const isGolden = Math.random() < 0.2;
+                randomHole.isGolden = isGolden;
+                randomHole.whacked = false;
+                randomHole.isUp = true;
+                randomHole.mole.innerHTML = getMoleSVG(isGolden);
+                randomHole.el.classList.add('up');
+                // 힐링 목적에 맞게 두더지가 머무는 시간을 넉넉하고 편안하게 설정
+                const minTime = Math.max(850, 1200 - (30 - timeLeft) * 10);
+                const maxTime = Math.max(1150, 1700 - (30 - timeLeft) * 15);
+                const stayDuration = Math.random() * (maxTime - minTime) + minTime;
+
+                randomHole.timeout = setTimeout(() => {
+                    if (randomHole.isUp && !randomHole.whacked) {
+                        // 놓쳐도 스트레스 받지 않도록 부드럽게 내려감 (콤보 유지!)
+                        randomHole.isUp = false;
+                        randomHole.lastDownTime = Date.now(); // 유예 시간 시작 기록
+                        randomHole.el.classList.remove('up');
+                    }
+                }, stayDuration);
+            }
+
+                // 다음 두더지 등장 간격 (양손으로 신나게 누를 수 있도록 동시에 여러 마리 등장)
+            const nextSpawn = Math.random() * 350 + (timeLeft < 10 ? 220 : 380);
+            const timerId = setTimeout(popRandomMole, nextSpawn);
+            moleTimers.push(timerId);
+        }
+
+        function startGame() {
+            initAudio();
+            // 상태 초기화
+            score = 0;
+            timeLeft = 30;
+            combo = 0;
+            maxCombo = 0;
+            isPlaying = true;
+
+            scoreDisplay.textContent = score;
+            timeDisplay.textContent = `${timeLeft}s`;
+            comboDisplay.textContent = combo;
+            resultModal.classList.add('hidden');
+            resultModal.classList.remove('flex');
+            startBtn.disabled = true;
+            startBtn.textContent = '두더지를 잡아라! 🌸';
+            startBtn.classList.add('opacity-70');
+
+            // 모든 구멍 초기화
+            holes.forEach(h => {
+                clearTimeout(h.timeout);
+                h.isUp = false;
+                h.whacked = false;
+                h.el.classList.remove('up', 'whacked');
+            });
+
+            // 타이머 시작
+            gameTimer = setInterval(() => {
+                timeLeft--;
+                timeDisplay.textContent = `${timeLeft}s`;
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }, 1000);
+
+            // 두더지 스폰 시작 (양손 플레이를 위해 두 줄기로 동시 시작)
+            popRandomMole();
+            setTimeout(popRandomMole, 400);
+        }
+
+        function endGame() {
+            isPlaying = false;
+            clearInterval(gameTimer);
+            moleTimers.forEach(t => clearTimeout(t));
+            moleTimers = [];
+
+            holes.forEach(h => {
+                clearTimeout(h.timeout);
+                h.isUp = false;
+                h.el.classList.remove('up', 'whacked');
+            });
+
+            startBtn.disabled = false;
+            startBtn.textContent = '게임 시작하기 🌸';
+            startBtn.classList.remove('opacity-70');
+
+            // 결과 모달 표시
+            finalScoreEl.textContent = `${score}점`;
+            bestComboText.textContent = `최고 콤보: ${maxCombo}회`;
+            resultModal.classList.remove('hidden');
+            resultModal.classList.add('flex');
+
+            // 종료 축하 벚꽃가루 폭죽!
+            spawnCherryBlossoms(window.innerWidth / 2, window.innerHeight / 3, 120, true);
+        }
+
+        // 버튼 이벤트 연결
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+        // 페이지 로드 시 보드 생성 및 애니메이션 시작
+        window.onload = function () {
+            createBoard();
+            animateParticles();
+        };
+    </script>
+</body>
+</html>
